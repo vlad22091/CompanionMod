@@ -1,5 +1,9 @@
 {
   "itemGroup.companionmod": "Hearthmates",
-  "entity.companionmod.companion": "Компаньйонка",
-  "item.companionmod.companion_spawn_egg": "Яйце виклику: Компаньйонка"
+  "entity.companionmod.companion": "Компаньйон",
+  "item.companionmod.companion_spawn_egg": "Яйце виклику: Компаньйонка",
+  "screen.companionmod.select.title": "Оберіть компаньйона",
+  "companionmod.type.cat.name": "Мурка",
+  "companionmod.type.girl.name": "Аліса",
+  "companionmod.type.boy.name": "Макс"
 }

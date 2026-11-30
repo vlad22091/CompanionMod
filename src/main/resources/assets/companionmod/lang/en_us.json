@@ -1,5 +1,9 @@
 {
   "itemGroup.companionmod": "Hearthmates",
   "entity.companionmod.companion": "Companion",
-  "item.companionmod.companion_spawn_egg": "Companion Spawn Egg"
+  "item.companionmod.companion_spawn_egg": "Companion Spawn Egg",
+  "screen.companionmod.select.title": "Choose your companion",
+  "companionmod.type.cat.name": "Murka",
+  "companionmod.type.girl.name": "Alice",
+  "companionmod.type.boy.name": "Max"
 }
