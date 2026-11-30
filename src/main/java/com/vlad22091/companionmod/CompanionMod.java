@@ -3,6 +3,7 @@ package com.vlad22091.companionmod;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
+import com.vlad22091.companionmod.data.ModAttachments;
 import com.vlad22091.companionmod.entity.ModEntities;
 
 import net.minecraft.core.registries.Registries;
@@ -50,6 +51,7 @@ public class CompanionMod {
         ITEMS.register(modEventBus);
         CREATIVE_MODE_TABS.register(modEventBus);
         ModEntities.ENTITY_TYPES.register(modEventBus);
+        ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);

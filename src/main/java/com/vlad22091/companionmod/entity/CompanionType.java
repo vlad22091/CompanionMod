@@ -1,8 +1,12 @@
 package com.vlad22091.companionmod.entity;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.vlad22091.companionmod.CompanionMod;
 
 import net.minecraft.resources.ResourceLocation;
+
+import java.util.Locale;
 
 public enum CompanionType {
 
@@ -12,6 +16,15 @@ public enum CompanionType {
             ResourceLocation.withDefaultNamespace("textures/entity/player/slim/alex.png")),
     BOY("boy", false,
             ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png"));
+    public static final Codec<CompanionType> CODEC = Codec.STRING.comapFlatMap(
+            s -> {
+                try {
+                    return DataResult.success(CompanionType.valueOf(s.toUpperCase(Locale.ROOT)));
+                } catch (IllegalArgumentException e) {
+                    return DataResult.error(() -> "Unknown companion type: " + s);
+                }
+            },
+            t -> t.name().toLowerCase(Locale.ROOT));
 
     private final String id;
     private final boolean slimArms;
