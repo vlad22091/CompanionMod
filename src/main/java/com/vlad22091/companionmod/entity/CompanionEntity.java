@@ -1,24 +1,26 @@
 package com.vlad22091.companionmod.entity;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.Entity;
+import com.vlad22091.companionmod.data.ModAttachments;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.level.Level;
-import com.vlad22091.companionmod.data.ModAttachments;
-import net.minecraft.core.GlobalPos;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -26,6 +28,10 @@ import java.util.UUID;
 public class CompanionEntity extends PathfinderMob {
     private static final EntityDataAccessor<Integer> DATA_TYPE =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
+
+    @Nullable
+    private UUID ownerUUID;
+    private CompanionMode mode = CompanionMode.STAY;
 
     public CompanionEntity(EntityType<? extends CompanionEntity> type, Level level) {
         super(type, level);
@@ -38,6 +44,12 @@ public class CompanionEntity extends PathfinderMob {
                 .add(Attributes.MOVEMENT_SPEED, 0.3)
                 .add(Attributes.ATTACK_DAMAGE, 3.0)
                 .add(Attributes.FOLLOW_RANGE, 32.0);
+    }
+
+    @Override
+    protected void registerGoals() {
+        this.goalSelector.addGoal(1, new FloatGoal(this));
+        this.goalSelector.addGoal(2, new CompanionFollowGoal(this, 1.0, 5.0F, 2.0F));
     }
 
     @Override
@@ -54,11 +66,20 @@ public class CompanionEntity extends PathfinderMob {
         this.entityData.set(DATA_TYPE, type.ordinal());
     }
 
+    public CompanionMode getMode() {
+        return mode;
+    }
+
+    public void setMode(CompanionMode mode) {
+        this.mode = mode;
+    }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         if (ownerUUID != null) tag.putUUID("Owner", ownerUUID);
         tag.putString("CompanionType", getCompanionType().getId());
+        tag.putString("Mode", mode.name());
     }
 
     @Override
@@ -68,14 +89,15 @@ public class CompanionEntity extends PathfinderMob {
         if (tag.contains("CompanionType")) {
             setCompanionType(CompanionType.byId(tag.getString("CompanionType")));
         }
+        if (tag.contains("Mode")) {
+            mode = CompanionMode.byName(tag.getString("Mode"));
+        }
     }
 
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
         return false;
     }
-    @Nullable
-    private UUID ownerUUID;
 
     @Nullable
     public UUID getOwnerUUID() {
@@ -105,13 +127,43 @@ public class CompanionEntity extends PathfinderMob {
                 data.withCompanion(getUUID(), GlobalPos.of(level().dimension(), blockPosition())));
     }
 
+    /** Смерть: не остаточна. Ставимо в даних власника час відродження (див. CompanionSpawner.tryRespawn). */
+    @Override
+    public void die(DamageSource source) {
+        boolean alreadyDead = this.dead;
+        super.die(source);
+        if (alreadyDead || !this.dead || level().isClientSide || ownerUUID == null) return;
+
+        ServerPlayer owner = ((ServerLevel) level()).getServer()
+                .getPlayerList().getPlayer(ownerUUID);
+        if (owner == null) return; // власник не в мережі: закриємо на кроці 4
+
+        var data = owner.getData(ModAttachments.COMPANION_DATA);
+        if (data.companionId().filter(id -> id.equals(getUUID())).isEmpty()) return;
+
+        long now = owner.server.overworld().getGameTime();
+        owner.setData(ModAttachments.COMPANION_DATA,
+                data.withRespawnAt(now + CompanionSpawner.RESPAWN_DELAY_TICKS));
+    }
+
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (!level().isClientSide && player instanceof ServerPlayer sp && ownerUUID == null) {
-            bindTo(sp); // ТИМЧАСОВО
-            sp.sendSystemMessage(Component.literal("Компаньйона прив'язано"));
+        if (level().isClientSide || !(player instanceof ServerPlayer sp)) {
+            return InteractionResult.sidedSuccess(level().isClientSide);
         }
-        return InteractionResult.sidedSuccess(level().isClientSide);
+
+        if (ownerUUID == null) {
+            bindTo(sp); // ТИМЧАСОВО: для компаньйонів, викликаних яйцем чи командою
+            sp.sendSystemMessage(Component.literal("Компаньйона прив'язано"));
+        } else if (sp.getUUID().equals(ownerUUID)) {
+            // ТИМЧАСОВО: правий клік перемикає режим (замінить екран компаньйона)
+            mode = (mode == CompanionMode.FOLLOW) ? CompanionMode.STAY : CompanionMode.FOLLOW;
+            if (mode == CompanionMode.STAY) getNavigation().stop();
+            sp.displayClientMessage(Component.literal(
+                            mode == CompanionMode.FOLLOW ? "Компаньйон іде за тобою" : "Компаньйон стоїть на місці"),
+                    true);
+        }
+        return InteractionResult.sidedSuccess(false);
     }
 
     @Override
