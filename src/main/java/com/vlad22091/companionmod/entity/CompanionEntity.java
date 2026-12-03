@@ -3,12 +3,12 @@ package com.vlad22091.companionmod.entity;
 import com.vlad22091.companionmod.data.ModAttachments;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -32,6 +32,12 @@ public class CompanionEntity extends PathfinderMob {
     @Nullable
     private UUID ownerUUID;
     private CompanionMode mode = CompanionMode.STAY;
+    private final CompanionSpeech speech = new CompanionSpeech(this);
+    private final CompanionSenses senses = new CompanionSenses(this);
+    private final CompanionSelfSenses selfSenses = new CompanionSelfSenses(this);
+    /** Чи йшов дощ над компаньйоном минулої перевірки. null = ще не перевіряли. */
+    @Nullable
+    private Boolean wasRainedOn = null;
 
     public CompanionEntity(EntityType<? extends CompanionEntity> type, Level level) {
         super(type, level);
@@ -72,6 +78,14 @@ public class CompanionEntity extends PathfinderMob {
 
     public void setMode(CompanionMode mode) {
         this.mode = mode;
+    }
+
+    public CompanionSpeech getSpeech() {
+        return speech;
+    }
+
+    public CompanionSenses getSenses() {
+        return senses;
     }
 
     @Override
@@ -127,6 +141,16 @@ public class CompanionEntity extends PathfinderMob {
                 data.withCompanion(getUUID(), GlobalPos.of(level().dimension(), blockPosition())));
     }
 
+    /** Удар: репліка про біль або падіння. Вогонь коментує ON_FIRE, смерть коментує DIED. */
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean result = super.hurt(source, amount);
+        if (result && !level().isClientSide && isAlive() && !source.is(DamageTypeTags.IS_FIRE)) {
+            speech.say(source.is(DamageTypeTags.IS_FALL) ? SpeechLine.FALL_DAMAGE : SpeechLine.HURT);
+        }
+        return result;
+    }
+
     /** Смерть: не остаточна. Ставимо в даних власника час відродження (див. CompanionSpawner.tryRespawn). */
     @Override
     public void die(DamageSource source) {
@@ -144,6 +168,9 @@ public class CompanionEntity extends PathfinderMob {
         long now = owner.server.overworld().getGameTime();
         owner.setData(ModAttachments.COMPANION_DATA,
                 data.withRespawnAt(now + CompanionSpawner.RESPAWN_DELAY_TICKS));
+
+        speech.notify("companionmod.event.died");
+        speech.say(SpeechLine.DIED);
     }
 
     @Override
@@ -154,14 +181,18 @@ public class CompanionEntity extends PathfinderMob {
 
         if (ownerUUID == null) {
             bindTo(sp); // ТИМЧАСОВО: для компаньйонів, викликаних яйцем чи командою
-            sp.sendSystemMessage(Component.literal("Компаньйона прив'язано"));
+            speech.notify("companionmod.event.bound");
         } else if (sp.getUUID().equals(ownerUUID)) {
             // ТИМЧАСОВО: правий клік перемикає режим (замінить екран компаньйона)
             mode = (mode == CompanionMode.FOLLOW) ? CompanionMode.STAY : CompanionMode.FOLLOW;
             if (mode == CompanionMode.STAY) getNavigation().stop();
-            sp.displayClientMessage(Component.literal(
-                            mode == CompanionMode.FOLLOW ? "Компаньйон іде за тобою" : "Компаньйон стоїть на місці"),
-                    true);
+            if (mode == CompanionMode.FOLLOW) {
+                speech.notify("companionmod.event.mode.follow");
+                speech.say(SpeechLine.MODE_FOLLOW);
+            } else {
+                speech.notify("companionmod.event.mode.stay");
+                speech.say(SpeechLine.MODE_STAY);
+            }
         }
         return InteractionResult.sidedSuccess(false);
     }
@@ -171,7 +202,20 @@ public class CompanionEntity extends PathfinderMob {
         super.tick();
         if (!level().isClientSide && ownerUUID != null && tickCount % 20 == 0) {
             updateOwnerLastPos();
+            checkWorldEvents();
         }
+    }
+
+    /** Раз на секунду: події, на які компаньйон реагує репліками. Порядок = пріоритет. */
+    private void checkWorldEvents() {
+        selfSenses.tick(); // небезпека для себе, власник, привітання, вільні репліки
+        senses.tick();     // погода, час доби, моби
+
+        boolean rainedOn = level().isRainingAt(blockPosition());
+        if (wasRainedOn != null && rainedOn && !wasRainedOn) {
+            speech.say(SpeechLine.RAIN_START);
+        }
+        wasRainedOn = rainedOn;
     }
 
     private void updateOwnerLastPos() {

@@ -1,5 +1,6 @@
 package com.vlad22091.companionmod.entity;
 
+import com.vlad22091.companionmod.OwnerEvents;
 import com.vlad22091.companionmod.data.CompanionData;
 import com.vlad22091.companionmod.data.ModAttachments;
 import net.minecraft.core.BlockPos;
@@ -44,6 +45,8 @@ public class CompanionSpawner {
 
         level.addFreshEntity(companion);
         companion.bindTo(player);
+        // Знайомство скаже сам компаньйон приблизно за секунду (CompanionSelfSenses)
+        OwnerEvents.queueFirstGreeting(player.getUUID());
         return true;
     }
 
@@ -86,6 +89,8 @@ public class CompanionSpawner {
         placeNear(companion, homeLevel, home);
         homeLevel.addFreshEntity(companion);
         companion.bindTo(player); // скидає очікування відродження
+        companion.getSpeech().notify("companionmod.event.respawned");
+        companion.getSpeech().say(SpeechLine.RESPAWNED);
     }
 
     private static void placeNear(CompanionEntity companion, ServerLevel level, BlockPos center) {
